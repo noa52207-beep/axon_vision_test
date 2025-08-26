@@ -1,13 +1,14 @@
 # detector.py
+from shared_buffer import SharedFrameBuffer
 import cv2
-import numpy as np
 import time
 import imutils
 
 SENTINEL = None
 
 
-def detector_proc(frames_queue, results_queue, min_area_pixels=500):
+def detector_proc(frames_queue, results_queue, shm_name, shape, min_area_pixels=500):
+    shared_buffer = SharedFrameBuffer(shm_name, shape, create=False)
     prev_gray = None
     counter = 0
 
@@ -17,7 +18,8 @@ def detector_proc(frames_queue, results_queue, min_area_pixels=500):
             results_queue.put(SENTINEL)
             break
 
-        frame = msg["frame"]
+        slot = msg["slot"]
+        frame = shared_buffer.slot_view(slot)
         ts = msg.get("ts", time.time())
 
         gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -31,7 +33,9 @@ def detector_proc(frames_queue, results_queue, min_area_pixels=500):
             thresh = cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)[1]
             thresh = cv2.dilate(thresh, None, iterations=2)
 
-            cnts = cv2.findContours(thresh.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cnts = cv2.findContours(thresh.copy(),
+                                    cv2.RETR_EXTERNAL,
+                                    cv2.CHAIN_APPROX_SIMPLE)
             cnts = imutils.grab_contours(cnts)
 
             for c in cnts:
@@ -42,5 +46,4 @@ def detector_proc(frames_queue, results_queue, min_area_pixels=500):
             prev_gray = gray_frame
             counter += 1
 
-        results_queue.put({"frame": frame, "ts": ts, "boxes": boxes})
-
+        results_queue.put({"slot": slot, "ts": ts, "boxes": boxes})
